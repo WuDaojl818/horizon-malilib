@@ -10,7 +10,7 @@ use mod_api::{ClientHost, ConfigPath, GuiRenderPostEvent, Hooks};
 mod config;
 mod json;
 
-use config::ConfigValue;
+use config::{ConfigDocument, ConfigValue};
 use json::Json;
 
 const HUD_COLOR: u32 = 0xFFFF_FFFF;
@@ -37,20 +37,20 @@ fn status_line(host: &dyn ClientHost) -> String {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
             match Json::parse(&text) {
-                Ok(doc) => match doc.get("Generic").and_then(Json::as_object) {
-                    Some(members) => {
+                Ok(doc) => match ConfigDocument::from_json(&doc) {
+                    Some(cfg) => {
+                        let generic = cfg.group("Generic").map(|g| g.len()).unwrap_or(0);
                         let mut line = format!(
-                            "MaLiLib for Horizon: malilib.json loaded, {} Generic options",
-                            members.len()
+                            "MaLiLib for Horizon: {} groups, {} options (Generic {generic})",
+                            cfg.groups.len(),
+                            cfg.total_options()
                         );
-                        if let Some(v) = doc.get("Generic").and_then(|g| g.get("openGuiConfigs")) {
-                            if let ConfigValue::Hotkey(hk) = ConfigValue::from_json(v) {
-                                line.push_str(&format!("; openGuiConfigs = {}", hk.keys));
-                            }
+                        if let Some(ConfigValue::Hotkey(hk)) = cfg.option("Generic", "openGuiConfigs") {
+                            line.push_str(&format!("; openGuiConfigs = {}", hk.keys));
                         }
                         line
                     }
-                    None => "MaLiLib for Horizon: malilib.json loaded (no Generic object)".to_owned(),
+                    None => "MaLiLib for Horizon: malilib.json is not a JSON object".to_owned(),
                 },
                 Err(e) => format!("MaLiLib: malilib.json parse error: {e}"),
             }
