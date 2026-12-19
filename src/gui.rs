@@ -86,7 +86,14 @@ pub fn value_text(value: &ConfigValue) -> String {
     match value {
         ConfigValue::Boolean(b) => b.to_string(),
         ConfigValue::Integer(n) => n.to_string(),
-        ConfigValue::Float(f) => format!("{f}"),
+        ConfigValue::Float(f) => {
+            let s = format!("{f}");
+            if s.contains('.') || s.contains('e') || s.contains('E') {
+                s
+            } else {
+                format!("{s}.0")
+            }
+        }
         ConfigValue::String(s) => s.clone(),
         ConfigValue::Hotkey(h) => {
             if h.keys.is_empty() {

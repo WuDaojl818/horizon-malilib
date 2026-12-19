@@ -64,7 +64,8 @@ struct MaLiLib;
 #[mod_api::horizon_mod]
 impl Hooks for MaLiLib {
     fn gui_render_post(&self, host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
-        if event.gui_hidden || !event.focused {
+        // The status line would overlap the config screen's own title.
+        if event.gui_hidden || !event.focused || host.mod_screen().is_some() {
             return;
         }
         let line = status_line(host);
@@ -570,13 +571,41 @@ fn draw_slider(draw: &mut dyn DrawContext, rect: [f32; 4], ratio: f32, label: &s
     draw.text(label, [tx, ty], 0xFFFF_FFFF, true);
 }
 
+/// The small button beside a numeric option: a slider glyph while the field is
+/// showing text (click to switch to the slider), a text-field glyph while the
+/// slider is showing (click to go back to the field).
+fn draw_mode_button(draw: &mut dyn DrawContext, rect: [f32; 4], slider_mode: bool, hovered: bool) {
+    let sprite = if hovered {
+        "gui/sprites/widget/button_highlighted"
+    } else {
+        "gui/sprites/widget/button"
+    };
+    if !draw.sprite(sprite, [0.0, 0.0, 200.0, 20.0], rect, None) {
+        draw.fill(rect, 0xFF4A4A4A);
+    }
+    let cx = rect[0] + rect[2] / 2.0;
+    let cy = rect[1] + rect[3] / 2.0;
+    let white = 0xFFFF_FFFF;
+    if slider_mode {
+        // A tiny text field: outlined box.
+        draw.fill([cx - 4.0, cy - 4.0, 9.0, 1.0], white);
+        draw.fill([cx - 4.0, cy + 4.0, 9.0, 1.0], white);
+        draw.fill([cx - 4.0, cy - 4.0, 1.0, 9.0], white);
+        draw.fill([cx + 4.0, cy - 4.0, 1.0, 9.0], white);
+    } else {
+        // A tiny slider: track and knob.
+        draw.fill([cx - 5.0, cy, 11.0, 1.0], white);
+        draw.fill([cx - 1.0, cy - 3.0, 3.0, 7.0], white);
+    }
+}
+
 fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32; 2]) {
     let [w, h] = draw.size();
     state.size = [w, h];
     draw.fill([0.0, 0.0, w, h], 0xFF00_0000);
 
     // Title, top-left.
-    draw.text("MaLiLib 配置界面 - 0.1.4", [10.0, 10.0], HUD_COLOR, true);
+    draw.text("MaLiLib 配置界面 - 0.1.5", [10.0, 10.0], HUD_COLOR, true);
 
     // Mod switcher, top-right.
     let dd = [w - 130.0, 8.0, 120.0, 18.0];
@@ -651,8 +680,8 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
                     draw.text(&text, [ctrl[0] + 5.0, ry + 6.0], 0xFFFF_FFFF, false);
                 }
                 let sb = [small_x, ry + 2.0, 16.0, 16.0];
-                let mode = if state.slider_mode.iter().any(|n| n == name) { "T" } else { "S" };
-                draw_button(draw, sb, mode, hit(mouse, sb));
+                let slider_on = state.slider_mode.iter().any(|n| n == name);
+                draw_mode_button(draw, sb, slider_on, hit(mouse, sb));
             }
             _ => {
                 draw_button(draw, ctrl, &gui::value_text(value), hovered);
