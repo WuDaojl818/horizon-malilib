@@ -10,7 +10,7 @@ pub const ROW_HEIGHT: f32 = 22.0;
 /// Width of the centred config panel.
 pub const PANEL_WIDTH: f32 = 330.0;
 /// Where the first row starts (below the title).
-pub const TOP: f32 = 36.0;
+pub const TOP: f32 = 46.0;
 
 /// The values an option-list entry may hold (the Java MaLiLib serialized strings).
 pub fn option_values(name: &str) -> &'static [&'static str] {
@@ -86,6 +86,36 @@ pub fn value_text(value: &ConfigValue) -> String {
             }
         }
         ConfigValue::Other(_) => "?".to_owned(),
+    }
+}
+
+/// The value range of a numeric option that MaLiLib shows as a slider.
+pub fn range(name: &str) -> Option<(f64, f64)> {
+    match name {
+        "actionbarHudTicks" => Some((1.0, 240.0)),
+        "inGameMessageTimeout" => Some((0.5, 15.0)),
+        _ => None,
+    }
+}
+
+/// Slider position in 0..=1 for a numeric value of an option that has a range.
+pub fn ratio(name: &str, value: &ConfigValue) -> Option<f32> {
+    let (min, max) = range(name)?;
+    let v = match value {
+        ConfigValue::Integer(n) => *n as f64,
+        ConfigValue::Float(f) => *f,
+        _ => return None,
+    };
+    Some(((v - min) / (max - min)).clamp(0.0, 1.0) as f32)
+}
+
+/// The value a slider dragged to a position in 0..=1 stands for.
+pub fn slider_value(name: &str, ratio: f32) -> Option<ConfigValue> {
+    let (min, max) = range(name)?;
+    let r = f64::from(ratio.clamp(0.0, 1.0));
+    match name {
+        "actionbarHudTicks" => Some(ConfigValue::Integer((min + r * (max - min)).round() as i64)),
+        _ => Some(ConfigValue::Float(((min + r * (max - min)) * 100.0).round() / 100.0)),
     }
 }
 
@@ -167,4 +197,16 @@ mod tests {
         assert_eq!(pages(9), 2);
         assert_eq!(pages(15), 2);
     }
+
+    #[test]
+    fn slider_positions_and_values() {
+        assert_eq!(slider_value("actionbarHudTicks", 0.0), Some(ConfigValue::Integer(1)));
+        assert_eq!(slider_value("actionbarHudTicks", 1.0), Some(ConfigValue::Integer(240)));
+        assert_eq!(ratio("actionbarHudTicks", &ConfigValue::Integer(60)), Some((60.0 - 1.0) / 239.0));
+        assert_eq!(slider_value("inGameMessageTimeout", 0.0), Some(ConfigValue::Float(0.5)));
+        assert_eq!(slider_value("inGameMessageTimeout", 1.0), Some(ConfigValue::Float(15.0)));
+        assert_eq!(ratio("keyboardType", &ConfigValue::String("qwerty".into())), None);
+        assert_eq!(range("configWriteMethod"), None);
+    }
 }
+
