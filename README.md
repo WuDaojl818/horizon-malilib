@@ -4,7 +4,7 @@ MaLiLib (masa's shared client library: config, hotkeys, GUI) ported to [Horizon]
 
 ## Status
 
-Early work in progress. Nothing here is usable yet.
+`0.1.7` (2026-12-19): client-side MaLiLib config core with an editable native screen. The six tabs filter by category and search; 49 built-in options across Generic, Debug, TestOptions, TestHotkeys and Experimental cover booleans, hotkeys, numbers, option lists/values, strings, colours and string/colour lists. Java `malilib.json` remains the storage format and unknown members are preserved. In-game validation of this version is pending.
 
 ## Upstream
 

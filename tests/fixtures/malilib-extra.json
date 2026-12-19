@@ -1,0 +1,48 @@
+{
+  "Generic": {
+    "actionbarHudTicks": 120,
+    "configWriteMethod": "NORMAL_WRITE",
+    "enableActionbarMessages": {
+      "enabled": false,
+      "hotkey": { "keys": "LEFT_ALT,M" }
+    },
+    "inGameMessageTimeout": 12.5,
+    "keyboardType": "AZERTY",
+    "openGuiConfigs": { "keys": "LEFT_CONTROL,LEFT_SHIFT,G" },
+    "translationLanguage": "zh_cn",
+    "translationMode": "independent",
+    "unknownGenericMember": { "keep": [1, 2.50, true, null] }
+  },
+  "Debug": {
+    "debugMessages": true,
+    "mouseScrollDebug": true,
+    "unknownDebugMember": [1, 2, 3]
+  },
+  "TestOptions": {
+    "testColor": "#80A1B2C3",
+    "testColorList": ["#FF000000", "not-a-color", "0xFFFFFFFF"],
+    "testConfigOptionValues": "TEST_OPTION_3",
+    "testDateTimeList": "RFC1123",
+    "testDurationList": "ISO_EXTENDED",
+    "testInteger": 7,
+    "testDouble": 99,
+    "testFloat": -4.5,
+    "testOptionList": "TEST2",
+    "testString": "配置文件",
+    "testStringList": ["alpha", "beta,gamma", "", "  spaced  "],
+    "testTextAlignment": "bottom_right",
+    "testUnknownTable": { "columns": ["a", "b"], "rows": [[1, true]] }
+  },
+  "TestHotkeys": {
+    "testHotkey": { "keys": "LEFT_CONTROL,K" },
+    "testUnknownHotkey": { "keys": "F6" }
+  },
+  "Experimental": {
+    "activeConfigProfile": "work",
+    "sortConfigsByName": true
+  },
+  "TestEnumToggles": { "testEnumConfig": true },
+  "TestEnumHotkeys": { "testEnumConfig": { "keys": "F7" } },
+  "UnknownGroup": { "value": ["preserve", 3.1400, false] },
+  "topLevelUnknown": 42
+}

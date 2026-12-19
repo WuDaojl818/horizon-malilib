@@ -1,7 +1,7 @@
 //! MaLiLib for Horizon — work in progress.
 //!
 //! Reads the Java Edition MaLiLib config file (malilib.json) through Horizon's
-//! mod-bound config file service, loads the registered Generic options from it
+//! mod-bound config file service, loads the registered built-in options from it
 //! with MaLiLib's defaults, draws a one-line HUD report, tracks physical keys
 //! through input_key and opens an editable config screen on the openGuiConfigs
 //! combo. Edits are written back to malilib.json, keeping unknown members.
@@ -17,6 +17,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 mod config;
+mod catalog;
 mod gui;
 mod horizon_keys;
 mod hotkeys;
@@ -24,7 +25,8 @@ mod json;
 mod lang;
 mod registry;
 
-use config::{ConfigDocument, ConfigValue, Hotkey};
+use config::{ConfigDocument, ConfigValue};
+use gui::{EditKind, OptionKey};
 use horizon_keys::PressedKeys;
 use hotkeys::Keybind;
 use registry::ConfigRegistry;
@@ -48,15 +50,26 @@ struct ScreenState {
     reg: ConfigRegistry,
     doc: ConfigDocument,
     size: [f32; 2],
+    /// Selected tab: `None` = All, otherwise a registry category name.
+    category: Option<String>,
+    /// Tab hit boxes measured while drawing, reused by mouse input.
+    tabs: Vec<(Option<String>, [f32; 4])>,
     /// First visible option index into the filtered list.
     scroll: usize,
     /// Numeric options currently shown as sliders (the rest show text fields).
-    slider_mode: Vec<String>,
-    dragging: Option<String>,
-    editing_hotkey: Option<String>,
-    /// (option name, text being typed) while a numeric text field has focus.
-    editing_text: Option<(String, String)>,
+    slider_mode: Vec<OptionKey>,
+    dragging: Option<OptionKey>,
+    editing_hotkey: Option<OptionKey>,
+    /// Inline editor used by numbers, text, colours and lists.
+    editing_text: Option<TextEditor>,
     search: String,
+}
+
+#[derive(Clone, Debug)]
+struct TextEditor {
+    key: OptionKey,
+    buf: String,
+    kind: EditKind,
 }
 
 #[derive(Default)]
@@ -112,7 +125,7 @@ impl Hooks for MaLiLib {
         draw_screen(state, event.draw, event.screen.mouse);
     }
 
-    /// Clicks: rows, small mode buttons and the reset buttons.
+    /// Clicks: category tabs, rows, small mode buttons and reset buttons.
     fn screen_mouse_button_pressed_pre(
         &self,
         host: &dyn ClientHost,
@@ -137,16 +150,28 @@ impl Hooks for MaLiLib {
         let small_x = cx + cw + 4.0;
         let reset_x = small_x + 18.0;
         let bw = 56.0_f32.min(cw * 0.4);
-        let rows = visible_options(&state.reg, &state.search);
+        let rows = gui::visible_options(&state.reg, state.category.as_deref(), &state.search);
         let rpp = gui::rows_per_page(state.size[1]);
 
         // Any click outside a text field ends the edit without saving.
         state.editing_text = None;
 
+        for (category, rect) in state.tabs.clone() {
+            if hit(at, rect) {
+                state.category = category;
+                state.scroll = 0;
+                state.editing_hotkey = None;
+                state.dragging = None;
+                return Flow::Cancel;
+            }
+        }
+
         for i in 0..rpp {
-            let Some((name, value)) = rows.get(state.scroll + i).cloned() else {
+            let Some(row) = rows.get(state.scroll + i).cloned() else {
                 break;
             };
+            let key = row.key;
+            let value = &row.value;
             let ry = gui::LIST_TOP + i as f32 * gui::ROW_HEIGHT;
             let ctrl = [cx, ry + 1.0, cw, 18.0];
             let reset = [reset_x, ry + 1.0, 34.0, 18.0];
@@ -154,7 +179,7 @@ impl Hooks for MaLiLib {
             if hit(at, reset) {
                 state.editing_hotkey = None;
                 state.dragging = None;
-                state.reg.reset_option(CATEGORY, &name);
+                state.reg.reset_option(&key.category, &key.name);
                 write_back(host, state);
                 return Flow::Cancel;
             }
@@ -163,7 +188,7 @@ impl Hooks for MaLiLib {
                 ConfigValue::Boolean(_) => {
                     if hit(at, ctrl) {
                         state.editing_hotkey = None;
-                        apply_click(host, state, &name, &value, false);
+                        apply_click(host, state, &key, value, false);
                     }
                 }
                 ConfigValue::BooleanHotkeyed { .. } => {
@@ -171,39 +196,56 @@ impl Hooks for MaLiLib {
                     let hk = [cx + bw + 2.0, ry + 1.0, cw - bw - 2.0, 18.0];
                     if hit(at, b) {
                         state.editing_hotkey = None;
-                        apply_click(host, state, &name, &value, false);
+                        apply_click(host, state, &key, value, false);
                     } else if hit(at, hk) {
-                        state.editing_hotkey = Some(name.clone());
+                        state.editing_hotkey = Some(key.clone());
                     }
                 }
                 ConfigValue::Hotkey(_) => {
                     if hit(at, ctrl) {
-                        state.editing_hotkey = Some(name.clone());
+                        state.editing_hotkey = Some(key.clone());
                     }
                 }
-                ConfigValue::Integer(_) | ConfigValue::Float(_) if gui::range(&name).is_some() => {
+                ConfigValue::Integer(_) | ConfigValue::Float(_) if gui::range(&key.name).is_some() => {
                     let sb = [small_x, ry + 2.0, 16.0, 16.0];
                     if hit(at, sb) {
                         state.editing_hotkey = None;
-                        if let Some(pos) = state.slider_mode.iter().position(|n| *n == name) {
+                        if let Some(pos) = state.slider_mode.iter().position(|k| k == &key) {
                             state.slider_mode.remove(pos);
                         } else {
-                            state.slider_mode.push(name.clone());
+                            state.slider_mode.push(key.clone());
                         }
                         return Flow::Cancel;
                     }
                     if hit(at, ctrl) {
                         state.editing_hotkey = None;
-                        if state.slider_mode.iter().any(|n| *n == name) {
+                        if state.slider_mode.iter().any(|k| k == &key) {
                             let r = ((at[0] - (ctrl[0] + 4.0)) / (ctrl[2] - 8.0)).clamp(0.0, 1.0);
-                            if let Some(new_value) = gui::slider_value(&name, r) {
-                                if let Some(def) = state.reg.option_mut(CATEGORY, &name) {
+                            if let Some(new_value) = gui::slider_value(&key.name, r) {
+                                if let Some(def) = state.reg.option_mut(&key.category, &key.name) {
                                     def.value = new_value;
                                 }
                             }
-                            state.dragging = Some(name.clone());
+                            state.dragging = Some(key.clone());
                         } else {
-                            state.editing_text = Some((name.clone(), gui::value_text(&value)));
+                            state.editing_text = Some(TextEditor {
+                                key: key.clone(),
+                                buf: gui::edit_buffer(value),
+                                kind: EditKind::Number,
+                            });
+                        }
+                        return Flow::Cancel;
+                    }
+                }
+                ConfigValue::String(_) | ConfigValue::Color(_) | ConfigValue::StringList(_) | ConfigValue::ColorList(_) => {
+                    if hit(at, ctrl) {
+                        state.editing_hotkey = None;
+                        if let Some(kind) = EditKind::for_value(value) {
+                            state.editing_text = Some(TextEditor {
+                                key: key.clone(),
+                                buf: gui::edit_buffer(value),
+                                kind,
+                            });
                         }
                         return Flow::Cancel;
                     }
@@ -212,7 +254,7 @@ impl Hooks for MaLiLib {
                     if hit(at, ctrl) {
                         state.editing_hotkey = None;
                         let right_half = at[0] > cx + cw * 0.5;
-                        apply_click(host, state, &name, &value, right_half);
+                        apply_click(host, state, &key, value, right_half);
                     }
                 }
             }
@@ -235,15 +277,15 @@ impl Hooks for MaLiLib {
         let Some(state) = guard.as_mut() else {
             return Flow::Cancel;
         };
-        let Some(name) = state.dragging.clone() else {
+        let Some(key) = state.dragging.clone() else {
             return Flow::Cancel;
         };
         let [w, _h] = state.size;
         let cx = gui::ctrl_x(w);
         let cw = gui::ctrl_w(w);
         let r = ((event.screen.mouse[0] - (cx + 4.0)) / (cw - 8.0)).clamp(0.0, 1.0);
-        if let Some(new_value) = gui::slider_value(&name, r) {
-            if let Some(def) = state.reg.option_mut(CATEGORY, &name) {
+        if let Some(new_value) = gui::slider_value(&key.name, r) {
+            if let Some(def) = state.reg.option_mut(&key.category, &key.name) {
                 def.value = new_value;
             }
         }
@@ -254,7 +296,7 @@ impl Hooks for MaLiLib {
     fn screen_mouse_button_released_pre(
         &self,
         host: &dyn ClientHost,
-        event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
+        _event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
     ) -> Flow {
         if host.mod_screen() != Some(MOD_ID) {
             return Flow::Continue;
@@ -286,7 +328,7 @@ impl Hooks for MaLiLib {
         let Some(state) = guard.as_mut() else {
             return Flow::Cancel;
         };
-        let rows = visible_options(&state.reg, &state.search);
+        let rows = gui::visible_options(&state.reg, state.category.as_deref(), &state.search);
         let rpp = gui::rows_per_page(state.size[1]);
         let max_scroll = rows.len().saturating_sub(rpp);
         let dy = event.scroll[1];
@@ -297,7 +339,7 @@ impl Hooks for MaLiLib {
         Flow::Cancel
     }
 
-    /// Typing goes into a focused numeric field or the search field.
+    /// Typing goes into a focused inline editor or the search field.
     fn screen_char_typed_pre(
         &self,
         host: &dyn ClientHost,
@@ -315,14 +357,10 @@ impl Hooks for MaLiLib {
         if state.editing_hotkey.is_some() {
             return Flow::Cancel;
         }
-        if let Some((name, buf)) = state.editing_text.clone() {
+        if let Some(edit) = state.editing_text.as_mut() {
             let c = event.c;
-            if (c.is_ascii_digit() || c == '-' || c == '.' || c == '+' || c == 'e' || c == 'E')
-                && buf.chars().count() < 16
-            {
-                let mut new_buf = buf;
-                new_buf.push(c);
-                state.editing_text = Some((name, new_buf));
+            if edit.kind.accepts(c) && edit.buf.chars().count() < edit.kind.max_chars() {
+                edit.buf.push(c);
             }
             return Flow::Cancel;
         }
@@ -333,8 +371,8 @@ impl Hooks for MaLiLib {
         Flow::Cancel
     }
 
-    /// Keys: a hotkey row waits for one key; a numeric field takes digits,
-    /// Enter, Backspace and Esc; otherwise Backspace edits the search text.
+    /// Keys: a hotkey row waits for one key; an inline editor takes Enter,
+    /// Backspace and Esc; otherwise Backspace edits the search text.
     fn screen_key_pressed_pre(
         &self,
         host: &dyn ClientHost,
@@ -350,15 +388,22 @@ impl Hooks for MaLiLib {
             return Flow::Continue;
         };
 
-        if let Some((name, buf)) = state.editing_text.clone() {
+        if let Some(edit) = state.editing_text.clone() {
             match event.key {
                 "key.keyboard.backspace" => {
-                    let mut b = buf;
+                    let mut b = edit.buf;
                     b.pop();
-                    state.editing_text = Some((name, b));
+                    state.editing_text = Some(TextEditor { buf: b, ..edit });
                 }
                 "key.keyboard.enter" => {
-                    if commit_text(state, &name, &buf) {
+                    let new_value = state
+                        .reg
+                        .get(&edit.key.category, &edit.key.name)
+                        .and_then(|current| gui::commit_edit(&edit.key.name, current, edit.kind, &edit.buf));
+                    if let Some(new_value) = new_value {
+                        if let Some(def) = state.reg.option_mut(&edit.key.category, &edit.key.name) {
+                            def.value = new_value;
+                        }
                         write_back(host, state);
                     }
                     state.editing_text = None;
@@ -371,7 +416,7 @@ impl Hooks for MaLiLib {
             return Flow::Cancel;
         }
 
-        let Some(name) = state.editing_hotkey.clone() else {
+        let Some(key) = state.editing_hotkey.clone() else {
             if event.key == "key.keyboard.backspace" && !state.search.is_empty() {
                 state.search.pop();
                 state.scroll = 0;
@@ -386,7 +431,7 @@ impl Hooks for MaLiLib {
         let Some(malilib) = horizon_keys::malilib_key_name(event.key) else {
             return Flow::Cancel;
         };
-        if let Some(def) = state.reg.option_mut(CATEGORY, &name) {
+        if let Some(def) = state.reg.option_mut(&key.category, &key.name) {
             match &mut def.value {
                 ConfigValue::Hotkey(hk) => hk.keys = malilib,
                 ConfigValue::BooleanHotkeyed { hotkey, .. } => hotkey.keys = malilib,
@@ -399,81 +444,26 @@ impl Hooks for MaLiLib {
     }
 }
 
-fn apply_click(host: &dyn ClientHost, state: &mut ScreenState, name: &str, value: &ConfigValue, right_half: bool) {
-    if let Some(new_value) = gui::click_value(name, value, right_half) {
-        if let Some(def) = state.reg.option_mut(CATEGORY, name) {
+fn apply_click(host: &dyn ClientHost, state: &mut ScreenState, key: &OptionKey, value: &ConfigValue, right_half: bool) {
+    if let Some(new_value) = gui::click_value(&key.name, value, right_half) {
+        if let Some(def) = state.reg.option_mut(&key.category, &key.name) {
             def.value = new_value;
         }
         write_back(host, state);
     }
 }
 
-/// Parse the typed text back into a numeric option, clamped to its range.
-fn commit_text(state: &mut ScreenState, name: &str, buf: &str) -> bool {
-    let trimmed = buf.trim();
-    let Some(def) = state.reg.option_mut(CATEGORY, name) else {
-        return false;
-    };
-    match &mut def.value {
-        ConfigValue::Integer(i) => {
-            let Ok(mut v) = trimmed.parse::<i64>() else {
-                return false;
-            };
-            if let Some((min, max)) = gui::range(name) {
-                v = v.clamp(min as i64, max as i64);
-            }
-            *i = v;
-            true
-        }
-        ConfigValue::Float(f) => {
-            let Ok(mut v) = trimmed.parse::<f64>() else {
-                return false;
-            };
-            if let Some((min, max)) = gui::range(name) {
-                v = v.clamp(min, max);
-            }
-            *f = v;
-            true
-        }
-        _ => false,
-    }
-}
-
-/// The MaLiLib Generic options (upstream MaLiLibConfigs.Generic.OPTIONS) as
-/// registered with their Java defaults.
-fn malilib_defaults() -> ConfigRegistry {
-    let mut reg = ConfigRegistry::new();
-    let empty = || Hotkey { keys: String::new(), settings: None };
-    reg.category(CATEGORY)
-        .option("actionbarHudTicks", ConfigValue::Integer(60))
-        .option("configWriteMethod", ConfigValue::String("temp_and_rename".to_owned()))
-        .option("enableActionbarMessages", ConfigValue::BooleanHotkeyed { enabled: true, hotkey: empty() })
-        .option("enableChestDataTracker", ConfigValue::BooleanHotkeyed { enabled: false, hotkey: empty() })
-        .option("enableConfigSwitcher", ConfigValue::BooleanHotkeyed { enabled: true, hotkey: empty() })
-        .option("enableDataTagErrorMessages", ConfigValue::BooleanHotkeyed { enabled: true, hotkey: empty() })
-        .option("enableNetworkStatusMessages", ConfigValue::BooleanHotkeyed { enabled: false, hotkey: empty() })
-        .option("enableLargeBarrelPreview", ConfigValue::BooleanHotkeyed { enabled: false, hotkey: empty() })
-        .option("keyboardType", ConfigValue::String("qwerty".to_owned()))
-        .option("ignoredKeys", ConfigValue::Hotkey(empty()))
-        .option("inGameMessageTimeout", ConfigValue::Float(5.0))
-        .option("openGuiConfigs", ConfigValue::Hotkey(Hotkey { keys: "A,C".to_owned(), settings: None }))
-        .option("realmsCommonConfig", ConfigValue::Boolean(true))
-        .option("translationMode", ConfigValue::String("vanilla".to_owned()))
-        .option("translationOverrides", ConfigValue::BooleanHotkeyed { enabled: true, hotkey: empty() });
-    reg
-}
-
 fn load_config(host: &dyn ClientHost) -> Option<ConfigRegistry> {
     let path = ConfigPath::new("malilib.json").ok()?;
     let bytes = host.config_files().read(&path).ok()?;
     let text = String::from_utf8_lossy(&bytes);
-    let mut reg = malilib_defaults();
+    let mut reg = catalog::defaults();
     reg.load_str(&text).ok()?;
     Some(reg)
 }
 
 fn load_screen_state(host: &dyn ClientHost) -> Option<ScreenState> {
-    let mut reg = malilib_defaults();
+    let mut reg = catalog::defaults();
     let mut doc = ConfigDocument::default();
     if let Ok(path) = ConfigPath::new("malilib.json") {
         if let Ok(bytes) = host.config_files().read(&path) {
@@ -490,6 +480,8 @@ fn load_screen_state(host: &dyn ClientHost) -> Option<ScreenState> {
         reg,
         doc,
         size: [0.0, 0.0],
+        category: Some(CATEGORY.to_owned()),
+        tabs: Vec::new(),
         scroll: 0,
         slider_mode: Vec::new(),
         dragging: None,
@@ -507,22 +499,6 @@ fn write_back(host: &dyn ClientHost, state: &mut ScreenState) {
     if let Ok(path) = ConfigPath::new("malilib.json") {
         let _ = host.config_files().write(&path, text.as_bytes());
     }
-}
-
-/// The options shown for the current search text.
-fn visible_options(reg: &ConfigRegistry, search: &str) -> Vec<(String, ConfigValue)> {
-    let needle = search.to_lowercase();
-    reg.categories
-        .iter()
-        .find(|c| c.name == CATEGORY)
-        .map(|c| {
-            c.options
-                .iter()
-                .filter(|o| lang::matches_search(&o.name, &needle))
-                .map(|o| (o.name.clone(), o.value.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 fn hit(p: [f32; 2], r: [f32; 4]) -> bool {
@@ -600,6 +576,13 @@ fn draw_mode_button(draw: &mut dyn DrawContext, rect: [f32; 4], slider_mode: boo
     }
 }
 
+fn draw_text_field(draw: &mut dyn DrawContext, rect: [f32; 4], text: &str) {
+    draw.fill(rect, 0xFF15_1515);
+    draw.fill([rect[0], rect[1], rect[2], 1.0], 0xFF3A_3A3A);
+    draw.fill([rect[0], rect[1] + rect[3] - 1.0, rect[2], 1.0], 0xFF3A_3A3A);
+    draw.text(text, [rect[0] + 5.0, rect[1] + 5.0], 0xFFFF_FFFF, false);
+}
+
 fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32; 2]) {
     let [w, h] = draw.size();
     state.size = [w, h];
@@ -614,11 +597,14 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
 
     // Tabs below the title.
     let mut tx = 10.0;
-    for (i, tab) in [lang::text::TAB_ALL, lang::text::TAB_GENERIC].iter().enumerate() {
-        let tw = draw.text_width(tab);
+    state.tabs.clear();
+    for tab in gui::tabs(&state.reg) {
+        let tw = draw.text_width(&tab.label);
         let r = [tx, 30.0, tw + 12.0, 18.0];
-        let _ = i;
-        draw_button(draw, r, tab, hit(mouse, r));
+        let active = state.category == tab.category;
+        let color = if active { 0xFFFF_FF55 } else { 0xFFFF_FFFF };
+        draw_button_colored(draw, r, &tab.label, color, hit(mouse, r));
+        state.tabs.push((tab.category, r));
         tx += tw + 16.0;
     }
 
@@ -631,7 +617,7 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
         draw.text(&format!("{}_", state.search), [14.0, 58.0], 0xFFFF_FFFF, false);
     }
 
-    let rows = visible_options(&state.reg, &state.search);
+    let rows = gui::visible_options(&state.reg, state.category.as_deref(), &state.search);
     let total = rows.len();
     let rpp = gui::rows_per_page(h);
     let max_scroll = total.saturating_sub(rpp);
@@ -646,9 +632,12 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
     let bw = 56.0_f32.min(cw * 0.4);
 
     for i in 0..rpp {
-        let Some((name, value)) = rows.get(state.scroll + i) else {
+        let Some(row) = rows.get(state.scroll + i) else {
             break;
         };
+        let key = &row.key;
+        let name = &key.name;
+        let value = &row.value;
         let ry = gui::LIST_TOP + i as f32 * gui::ROW_HEIGHT;
         draw.text(lang::option_name(name), [10.0, ry + 6.0], 0xFFFF_FFFF, false);
         let ctrl = [cx, ry + 1.0, cw, 18.0];
@@ -667,22 +656,30 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
                 draw_button(draw, hk, &hk_label, hit(mouse, hk));
             }
             ConfigValue::Integer(_) | ConfigValue::Float(_) if gui::range(name).is_some() => {
-                if state.slider_mode.iter().any(|n| n == name) {
+                let slider_on = state.slider_mode.iter().any(|k| k == key);
+                if slider_on {
                     let r = gui::ratio(name, value).unwrap_or(0.0);
-                    draw_slider(draw, ctrl, r, &gui::value_text(value), hovered, state.dragging.as_deref() == Some(name.as_str()));
+                    draw_slider(draw, ctrl, r, &gui::value_text(value), hovered, state.dragging.as_ref() == Some(key));
                 } else {
-                    draw.fill(ctrl, 0xFF15_1515);
-                    draw.fill([ctrl[0], ctrl[1], ctrl[2], 1.0], 0xFF3A_3A3A);
-                    draw.fill([ctrl[0], ctrl[1] + ctrl[3] - 1.0, ctrl[2], 1.0], 0xFF3A_3A3A);
                     let text = match &state.editing_text {
-                        Some((n, b)) if n == name => format!("{}_", b),
+                        Some(edit) if &edit.key == key => format!("{}_", edit.buf),
                         _ => gui::value_text(value),
                     };
-                    draw.text(&text, [ctrl[0] + 5.0, ry + 6.0], 0xFFFF_FFFF, false);
+                    draw_text_field(draw, ctrl, &text);
                 }
                 let sb = [small_x, ry + 2.0, 16.0, 16.0];
-                let slider_on = state.slider_mode.iter().any(|n| n == name);
                 draw_mode_button(draw, sb, slider_on, hit(mouse, sb));
+            }
+            ConfigValue::String(_) => {
+                let text = match &state.editing_text {
+                    Some(edit) if &edit.key == key => format!("{}_", edit.buf),
+                    _ => gui::value_text(value),
+                };
+                draw_text_field(draw, ctrl, &text);
+            }
+            ConfigValue::Color(color) => {
+                draw_button(draw, ctrl, &gui::value_text(value), hovered);
+                draw.fill([ctrl[0] + 4.0, ctrl[1] + 4.0, 12.0, 10.0], color.0);
             }
             _ => {
                 draw_button(draw, ctrl, &gui::value_text(value), hovered);
@@ -708,8 +705,20 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
         draw.fill([track_x, ty, 4.0, thumb_h], 0xFFC0_C0C0);
     }
 
-    if let Some(name) = &state.editing_hotkey {
-        let hint = format!("按下按键以绑定 {}（Esc 取消）", lang::option_name(name));
+    if let Some(edit) = &state.editing_text {
+        let hint = match edit.kind {
+            EditKind::Number => None,
+            EditKind::Text => Some(lang::text::EDIT_TEXT_HINT),
+            EditKind::Color => Some(lang::text::EDIT_COLOR_HINT),
+            EditKind::StringList => Some(lang::text::EDIT_LIST_HINT),
+            EditKind::ColorList => Some(lang::text::EDIT_COLOR_LIST_HINT),
+        };
+        if let Some(hint) = hint {
+            let tw = draw.text_width(hint);
+            draw.text(hint, [((w - tw) / 2.0).floor(), h - 20.0], 0xFFFF_FF55, true);
+        }
+    } else if let Some(key) = &state.editing_hotkey {
+        let hint = format!("按下按键以绑定 {}（Esc 取消）", lang::option_name(&key.name));
         let tw = draw.text_width(&hint);
         draw.text(&hint, [((w - tw) / 2.0).floor(), h - 20.0], 0xFFFF_FF55, true);
     }
@@ -736,7 +745,7 @@ fn status_line(host: &dyn ClientHost) -> String {
     match host.config_files().read(&path) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
-            let mut reg = malilib_defaults();
+            let mut reg = catalog::defaults();
             match reg.load_str(&text) {
                 Ok(loaded) => {
                     let ticks = match reg.get(CATEGORY, "actionbarHudTicks") {

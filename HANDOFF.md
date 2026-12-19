@@ -1,6 +1,6 @@
 # MaLiLib for Horizon — 交接文档
 
-最后更新：2026-12-19 · 当前版本 **0.1.6** · 作者：WuDaojl818（gh-auth 已登录）
+最后更新：2026-12-19 · 当前版本 **0.1.7** · 作者：WuDaojl818（gh-auth 已登录）
 
 ## 1. 项目是什么
 
@@ -22,7 +22,7 @@ GitHub 账号 **WuDaojl818**（`gh auth status` 显示 keyring 已登录，repo/
 
 | 仓库 | 状态 | 上游 (LTS/26.3) |
 |---|---|---|
-| https://github.com/WuDaojl818/horizon-malilib | **进行中 0.1.6** | sakura-ryoko/malilib @ `0ede174e94153fcefdb247e2c1d7733643562954` |
+| https://github.com/WuDaojl818/horizon-malilib | **进行中 0.1.7** | sakura-ryoko/malilib @ `0ede174e94153fcefdb247e2c1d7733643562954` |
 | https://github.com/WuDaojl818/horizon-litematica | 只有 README/LICENSE/.gitignore | sakura-ryoko/litematica @ `64832e24096d428c3c661d26a6c88a92d5153cb7` |
 | https://github.com/WuDaojl818/horizon-syncmatica | 只有 README/LICENSE/.gitignore | sakura-ryoko/syncmatica @ `37a969e571aa4f7c5cc25ab80c49cca4e8a51cc7`（上游 CC0-1.0） |
 
@@ -52,8 +52,8 @@ cargo horizon-mod check   # 包规则 + host/wasm32 编译检查 + API 使用报
 cargo horizon-mod build   # 产出 target/horizon-mod/malilib.hmod
 ```
 
-- 已知无害现象：本地 `build` 末尾会打印 `error: sdk-7ec3f5b…: missing SDK assets: runtime-x86_64-pc-windows-msvc.tar.xz, api-x86_64-pc-windows-msvc.tar.xz`，但退出码 0 且 `.hmod` 已生成（SDK release 只发 windows-gnu 资产）。
-- 交付副本：`D:\dsh-project\dist\malilib.hmod`；打包结果在 `target\horizon-mod\malilib.hmod`。
+- 已知现象（0.1.7 复测修正）：本地 `build` 先打印 `Built .\target/horizon-mod\malilib.hmod`，随后打印 `error: sdk-7ec3f5b…: missing SDK assets: runtime-x86_64-pc-windows-msvc.tar.xz, api-x86_64-pc-windows-msvc.tar.xz`（SDK release 只发 windows-gnu 资产）。`cargo test`、`cargo horizon-mod check` 退出码 0；`cargo horizon-mod build` 用 `cmd /v:on` 的 `!ERRORLEVEL!` 实测为 **1**（旧文档写 0 不准），但 `.hmod` 确实已写出。判断构建是否成功要看 `Built` 行并检查产物时间、内嵌 `version = "0.1.7"`、zip 完整性和哈希，不能只看退出码。
+- 交付副本：`D:\dsh-project\dist\malilib.hmod` 和实例目录；打包结果在 `target\horizon-mod\malilib.hmod`。0.1.7 三者哈希均为 `47E9AE1890D3A0D39F4A2738B74403B2A077D6C64E2941A0C92652F257F17626`（57088 bytes；已备份 0.1.6 到 `tmp\hmod-backup\malilib-0.1.6-649783C6.hmod`）。**尚未实机验证 0.1.7**。
 
 ## 5. GitHub 推送与 Actions（踩过的坑）
 
@@ -76,42 +76,47 @@ cargo horizon-mod build   # 产出 target/horizon-mod/malilib.hmod
 - 我们找不到 launcher 可执行文件，构建/启动由用户自己在启动器里点；我们负责把新 `.hmod` 拷进实例目录，然后告诉用户重新构建再玩。
 - 测试步骤：**进世界后**（标题界面 `mod_screen_open` 返回 false）按住 `A` + `C` 打开配置屏，`Esc` 关；F3 调试字会盖住界面，测前关掉。
 
-## 7. 代码现状（0.1.6）
+## 7. 代码现状（0.1.7）
 
 | 文件 | 作用 | 单测 |
 |---|---|---|
-| `src/lib.rs` | hooks 接线、屏幕绘制/输入、HUD 状态行、默认注册表 | — |
-| `src/config.rs` | Gson 兼容配置模型（ConfigValue / Hotkey / ConfigGroup / ConfigDocument） | 7 |
-| `src/registry.rs` | ConfigRegistry / ConfigCategory / ConfigOptionDef（注册默认值、load、save、reset） | 5 |
+| `src/lib.rs` | hooks 接线、屏幕绘制/输入、HUD 状态行；选项数据改由 catalog 提供 | — |
+| `src/catalog.rs` | **0.1.7**：从上游抽取的 49 个内置选项默认值、枚举合法值、数值范围 | — |
+| `src/config.rs` | Gson 兼容配置模型；**0.1.7** 新增 Color / ColorList / StringList / OptionList / OptionValues | 9 |
+| `src/registry.rs` | registry；load 按注册类型解释 JSON（颜色、列表、枚举、数值 clamp），save 保留未知成员 | 8 |
 | `src/hotkeys.rs` | 上游 ScanCodes 292 个键名 + 旧名别名，Keybind::parse / is_pressed_with | 5 |
 | `src/horizon_keys.rs` | Horizon `key.keyboard.*` → MaLiLib 名映射，PressedKeys | 6 |
-| `src/gui.rs` | 布局函数（ctrl_x/ctrl_w/rows_per_page）、click_value、cycle_option、滑块 range/ratio/slider_value、value_text | 8 |
+| `src/gui.rs` | 布局、tabs / visible_options 分类+搜索筛选、click_value、滑块、内联编辑（数字/文本/颜色/列表，字符串列表 CSV 引号转义）、value_text | 14 |
 | `src/json.rs` | 无依赖 JSON 解析/序列化（保序 Object，Number 原样保留） | — |
-| `src/lang.rs` | **0.1.6**：15 个 Generic 选项中文名（上游 zh_cn.json）、UI 文案常量、matches_search | 3 |
-| `tests/fixtures/malilib.json` | 手写样例（字段名/默认值来自上游；枚举小写；float 5.0） | — |
+| `src/lang.rs` | **0.1.7**：49 个已注册选项与分类的中文名（上游 zh_cn.json）、UI 文案常量、matches_search | 5 |
+| `tests/fixtures/malilib.json` | 0.1.6 手写样例（字段名/默认值来自上游；枚举小写；float 5.0），用于旧文件兼容回归 | — |
+| `tests/fixtures/malilib-extra.json` | **0.1.7** Java 格式样例：新类型、大小写枚举、数值越界、表/锁定列表等未支持成员、未知顶层/分组成员 | — |
 | `.github/workflows/ci.yml` | 仅 `workflow_dispatch` | — |
 
 **hooks 实现**
 
-- `gui_render_post`：左上状态行 `MaLiLib for Horizon: N/15 registered options loaded; actionbarHudTicks = X; openGuiConfigs = A + C [HELD]; screen = …; last_open = …`；**配置屏打开时不画**（0.1.5 修）
+- `gui_render_post`：左上状态行 `MaLiLib for Horizon: N/49 registered options loaded; actionbarHudTicks = X; openGuiConfigs = A + C [HELD]; screen = …; last_open = …`；N 是文件里实际读到并通过类型检查的注册项数，未写过的默认项不计入；**配置屏打开时不画**（0.1.5 修）
 - `input_key`：物理键 → PRESSED；openGuiConfigs 组合成立且无 mod 屏幕时 → `host.mod_screen_open("malilib")`，结果记入 LAST_OPEN（1 ok / 2 refused）
 - `screen_render_post`、`screen_mouse_button_pressed_pre`、`screen_mouse_dragged_pre`、`screen_mouse_button_released_pre`、`screen_mouse_scrolled_pre`、`screen_char_typed_pre`、`screen_key_pressed_pre`
 
-**界面（0.1.4 起按用户给的 Java 截图布局）**：纯黑全屏；左上标题 `MaLiLib 配置界面 - 0.1.6`；右上 `MaLiLib ▼`（装饰）；标签 `全部 / 通用`（**装饰，点不动**）；搜索框（真实过滤：英文 key 或中文名，Backspace 删除）；左对齐行（标签中文名 + 值控件 + 小模式按钮 + `重置`）；滚轮滚动 + 右侧滚动条。
+**界面（0.1.4 布局，0.1.7 扩成多分类）**：纯黑全屏；左上标题 `MaLiLib 配置界面 - 0.1.7`；右上 `MaLiLib ▼`（仍是装饰）；标签 `全部 / 通用 / 调试 / 测试 / 测试快捷键 / 实验性功能` **可点击**，选中项黄字，切页重置滚动并取消未提交编辑；搜索框与分类同时生效（英文 key 或中文名，Backspace 删除）；左对齐行（标签中文名 + 值控件 + 小模式按钮 + `重置`）；滚轮滚动 + 右侧滚动条。
 
-**值编辑**：Boolean 点切换（是-绿 / 否-红）；BooleanHotkeyed = `[是/否][键位]`（点键位进入 `按下按键以绑定 X（Esc 取消）`，下一键写绑定）；选项列表循环（configWriteMethod / keyboardType / translationMode，小写枚举串）；有 range 的数字：默认深色文本框，点击进入输入（数字/小数点/负号，Enter 提交 clamp，Esc 取消），旁边小图标按钮（矢量画的滑块/文本框）切滑块，滑块可拖动，松手写回；`重置` 恢复默认；所有改动写回 `config/malilib.json`（保留未知成员）。
+**值编辑（0.1.7）**：Boolean 点切换（是-绿 / 否-红）；BooleanHotkeyed = `[是/否][键位]`（点键位进入 `按下按键以绑定 X（Esc 取消）`，下一键写绑定）；ConfigHotkey 点控件重绑；ConfigOptionList / ConfigOptionValues 存 `{value, allowed}`，点击轮转合法值，读文件不区分大小写并规范成 Java 小写串；ConfigString 为深色文本框，点击后行内编辑（Enter 提交，Esc 取消）；ConfigColor 显示颜色小色块 + `#AARRGGBB`，点开编辑原始十六进制；ConfigStringList / ConfigColorList 点开为逗号分隔的行内编辑，字符串列表对含逗号、引号、首尾空格或空字符串的项使用 CSV 双引号转义，提交失败不改原值。有 range 的数字默认文本输入（Enter 提交 clamp），小图标切滑块并可拖动，松手写回；`重置` 恢复默认；所有成功改动写回 `config/malilib.json`，保留未知组/成员和未支持选项。
 
-**验证**：`cargo test` 34 passed；`cargo horizon-mod check` → 146 API items、`Made for 7ec3f5b`、`portable`。0.1.4 实机截图确认能打开；0.1.5/0.1.6 未再实机确认。
+**验证（0.1.7）**：本地 `cargo test` → **47 passed**；`cargo horizon-mod check` → **158 API items**、`Made for 7ec3f5b`、`portable`，退出码 0。`cargo horizon-mod build` 产出并校验 zip，见第 4 节退出码说明。实机证据只有 0.1.4 截图能打开；0.1.5 / 0.1.6 / **0.1.7 均未收到用户实机确认**，标签点击和各类新编辑器目前只有单测覆盖。
 
 **未做/限制**
 
 - 没有在本机跑游戏，实机验证全靠用户
 - HUD 状态行还是英文
-- 标签页、右上角下拉是摆设；只有 Generic 一组；Debug/Experimental 未注册；无 tooltip；无 Booleans 热键捕获按钮；小图标是矢量画的
-- 只注册了 15 个 Generic 选项、几种值类型；ConfigColor / ConfigStringList 等未做
-- 枚举合法值写死为 3 个选项（依据上游枚举 configString 字段）
-- 数值 range 仅 `actionbarHudTicks` 1..240、`inGameMessageTimeout` 0.5..15
-- 0.1.4 之前曾用大写枚举（TEMP_AND_RENAME/QWERTY/FOLLOW_VANILLA）写过 fixture；真实 Java 是小写。现仓库 fixture 与小写一致
+- 已注册 **49** 项：Generic 16（含上游 26.3 的 translationLanguage）、Debug 7、TestOptions 17、TestHotkeys 6、Experimental 3；支持 Java 的 bool、hotkey、number、string、option list/values、color、string list、color list 的已知子集
+- **未支持/未注册**：`testBlockState`、`testBlockStateList`、`testLockedConfigList`、`testTable1..5`（共 8 项，属于上游 debug-only TestOptions；文件里的值原样保留但界面不显示）、TestEnumHotkeys / TestEnumToggles 枚举测试页；无 ConfigDouble 与 ConfigFloat 的独立 Rust 类型（都用 `Float`，JSON 都是数字）；无完整 KeybindSettings 编辑（settings 原样保留）；无 tooltip、无 Booleans 热键捕获按钮、右上角下拉仍装饰
+- 颜色编辑器目前是十六进制文本 + 色块，不是上游取色器/颜色列表独立编辑页；StringList 是行内 CSV 引号格式，不是上游独立列表编辑页；两者均未实机验证输入法/按键事件
+- 颜色读入只处理 Java 正常写出的字符串形态（`#`/`0x` 3/4/6/8 hex 或十进制），非典型 primitive 数字形态不接受；无效 ConfigColor 回退白、无效 ConfigColorList 项回退透明，和上游解析器一致
+- 数值 range：`actionbarHudTicks` 1..240、`inGameMessageTimeout` 0.5..15、`testInteger` 1..10、`testDouble`/`testFloat` 0..15、`testBundlePreviewWidth` 6..9；普通 ConfigInteger/ConfigDouble 加载时按上游 clamp
+- `translationLanguage` 的合法值取上游 malilib 自带 13 个语言文件；实际运行并未加载这些语言资源，只是保留/编辑该配置值
+- 未知普通数组内全是字符串时模型用 StringList 承载，序列化结果相同；包含非字符串的顶层/分组未知成员仍是 Other/前缀保留。未注册的块状态/表格等嵌套成员不做语义编辑
+- 0.1.4 之前曾用大写枚举写过 fixture；真实 Java 是小写。当前 registry 对枚举读取大小写不敏感并写回小写，0.1.6 旧 fixture 回归仍通过
 
 ## 8. 上游参考
 
@@ -122,6 +127,6 @@ cargo horizon-mod build   # 产出 target/horizon-mod/malilib.hmod
 
 ## 9. 下一步建议
 
-1. 让 `全部/通用` 标签可用（按类别筛选；补 Debug/Experimental 等类别注册）
-2. 补全 MaLiLib 其它配置类型与更多选项，接入更多上游 zh_cn 译文
-3. 按第 1 节顺序推进 `horizon-litematica`（读 .litematic、渲染）→ `horizon-syncmatica`（自定义 payload 协议兼容 Java 服务端）等
+1. **先让用户实机验收 0.1.7**：启动器重建/进世界，关 F3，按 A+C；重点点六个标签、切换分类后搜索、点颜色/字符串/字符串列表/颜色列表/新滑块，再确认 Java 版 `malilib.json` 读入和写回。当前这台机器不能运行游戏，新 UI 仅单测/静态检查。
+2. MaLiLib 继续补全（按需求取舍）：TestOptions 的方块状态/锁定列表/ConfigTable、TestEnum 两组、上游独立颜色/列表编辑器、tooltip 与完整 KeybindSettings；真实运行时接入 translationLanguage 语言资源。
+3. 按第 1 节顺序推进 `horizon-litematica`（读 .litematic、渲染）→ `horizon-syncmatica`（自定义 payload 协议兼容 Java 服务端）→ Tweakeroo → MiniHUD + ItemScroller → Tweakermore。

@@ -12,6 +12,45 @@
 
 use crate::json::Json;
 
+/// A colour in Java MaLiLib's `0xAARRGGBB` integer layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Color(pub u32);
+
+impl Color {
+    pub const WHITE: Color = Color(0xFFFF_FFFF);
+    pub const TRANSPARENT: Color = Color(0);
+
+    /// Parse the formats accepted by upstream `Color4f.getColorFromString`:
+    /// `#`/`0x` followed by 3, 4, 6 or 8 hex digits, or a signed decimal int.
+    pub fn parse(input: &str) -> Option<Color> {
+        let Some(hex) = input.strip_prefix('#').or_else(|| input.strip_prefix("0x")) else {
+            return input.parse::<i32>().ok().map(|v| Color(v as u32));
+        };
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let value = u32::from_str_radix(hex, 16).ok()?;
+        match hex.len() {
+            8 => Some(Color(value)),
+            6 => Some(Color(0xFF00_0000 | value)),
+            4 => {
+                let nibble = |shift: u32| ((value >> shift) & 0xF) * 0x11;
+                Some(Color((nibble(12) << 24) | (nibble(8) << 16) | (nibble(4) << 8) | nibble(0)))
+            }
+            3 => {
+                let nibble = |shift: u32| ((value >> shift) & 0xF) * 0x11;
+                Some(Color(0xFF00_0000 | (nibble(8) << 16) | (nibble(4) << 8) | nibble(0)))
+            }
+            _ => None,
+        }
+    }
+
+    /// Java writes `Color4f.toString()` as uppercase `#AARRGGBB`.
+    pub fn to_hex(self) -> String {
+        format!("#{:08X}", self.0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hotkey {
     pub keys: String,
@@ -40,6 +79,11 @@ pub enum ConfigValue {
     Integer(i64),
     Float(f64),
     String(String),
+    Color(Color),
+    ColorList(Vec<Color>),
+    StringList(Vec<String>),
+    OptionList { value: String, allowed: Vec<String> },
+    OptionValues { value: String, allowed: Vec<String> },
     Hotkey(Hotkey),
     BooleanHotkeyed { enabled: bool, hotkey: Hotkey },
     /// Any shape this early model does not interpret yet.
@@ -63,6 +107,11 @@ impl ConfigValue {
                 }
             }
             Json::String(s) => ConfigValue::String(s.clone()),
+            Json::Array(items) if items.iter().all(|item| matches!(item, Json::String(_))) => {
+                ConfigValue::StringList(
+                    items.iter().filter_map(Json::as_str).map(str::to_owned).collect(),
+                )
+            }
             Json::Object(_) => {
                 if let Some(Json::Bool(enabled)) = v.get("enabled") {
                     if let Some(hk) = v.get("hotkey") {
@@ -87,6 +136,16 @@ impl ConfigValue {
             ConfigValue::Integer(i) => Json::Number(i.to_string()),
             ConfigValue::Float(f) => Json::Number(format_float(*f)),
             ConfigValue::String(s) => Json::String(s.clone()),
+            ConfigValue::Color(c) => Json::String(c.to_hex()),
+            ConfigValue::ColorList(colors) => {
+                Json::Array(colors.iter().map(|c| Json::String(c.to_hex())).collect())
+            }
+            ConfigValue::StringList(items) => {
+                Json::Array(items.iter().cloned().map(Json::String).collect())
+            }
+            ConfigValue::OptionList { value, .. } | ConfigValue::OptionValues { value, .. } => {
+                Json::String(value.clone())
+            }
             ConfigValue::Hotkey(h) => h.to_json(),
             ConfigValue::BooleanHotkeyed { enabled, hotkey } => Json::Object(vec![
                 ("enabled".to_owned(), Json::Bool(*enabled)),
@@ -294,5 +353,46 @@ mod tests {
         let again = ConfigDocument::from_json(&back).unwrap();
         assert_eq!(again, cfg);
     }
-}
 
+    #[test]
+    fn colors_follow_upstream_hex_and_decimal_rules() {
+        assert_eq!(Color::parse("#3022FFFF"), Some(Color(0x3022_FFFF)));
+        assert_eq!(Color::parse("0x3022FFFF"), Some(Color(0x3022_FFFF)));
+        assert_eq!(Color::parse("0x3022ffff").unwrap().to_hex(), "#3022FFFF");
+        assert_eq!(Color::parse("#F159"), Some(Color(0xFF11_5599)));
+        assert_eq!(Color::parse("#abc"), Some(Color(0xFFAA_BBCC)));
+        assert_eq!(Color::parse("#112233"), Some(Color(0xFF11_2233)));
+        assert_eq!(Color::parse("-1"), Some(Color(0xFFFF_FFFF)));
+        assert_eq!(Color::parse("3050"), Some(Color(3050)));
+        // A prefix is mandatory for hex, and only 3/4/6/8 digits are valid.
+        assert_eq!(Color::parse("3022FFFF"), None);
+        assert_eq!(Color::parse("#12345"), None);
+        assert_eq!(Color::parse("0X3022FFFF"), None);
+        assert_eq!(Color::parse("#GGGGGG"), None);
+        assert_eq!(Color::parse(""), None);
+        assert_eq!(Color::TRANSPARENT.to_hex(), "#00000000");
+    }
+
+    #[test]
+    fn new_value_kinds_use_the_java_json_shapes() {
+        let color = ConfigValue::Color(Color(0x3022_FFFF));
+        assert_eq!(color.to_json(), Json::String("#3022FFFF".to_owned()));
+        let list = ConfigValue::StringList(vec!["a".to_owned(), "b".to_owned()]);
+        assert_eq!(list.to_json().to_string(), r#"["a","b"]"#);
+        assert_eq!(ConfigValue::from_json(&list.to_json()), list);
+
+        let options = ConfigValue::OptionValues {
+            value: "temp_and_rename".to_owned(),
+            allowed: vec!["normal_write".to_owned(), "temp_and_rename".to_owned()],
+        };
+        assert_eq!(options.to_json(), Json::String("temp_and_rename".to_owned()));
+
+        let colors = ConfigValue::ColorList(vec![Color::TRANSPARENT, Color::WHITE]);
+        assert_eq!(colors.to_json().to_string(), r##"["#00000000","#FFFFFFFF"]"##);
+        // Raw documents keep array strings until the registry knows their type.
+        assert_eq!(
+            ConfigValue::from_json(&colors.to_json()),
+            ConfigValue::StringList(vec!["#00000000".to_owned(), "#FFFFFFFF".to_owned()])
+        );
+    }
+}
