@@ -1,10 +1,13 @@
 name: CI
 
+# Manual only: nothing runs on push or pull_request, so ordinary pushes cost no Actions minutes.
+# Run it from the Actions tab ("Run workflow") or: gh workflow run ci.yml
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
