@@ -3,14 +3,31 @@
 
 use crate::config::ConfigValue;
 
-/// Rows of config options shown on one page.
+/// Rows of config options shown on one page (kept for tests of paging helpers).
 pub const ROWS_PER_PAGE: usize = 8;
 /// Height of one config row in GUI pixels (the upstream widget is 20 + spacing).
 pub const ROW_HEIGHT: f32 = 22.0;
-/// Width of the centred config panel.
+/// Width of the centred config panel (old layout, unused).
 pub const PANEL_WIDTH: f32 = 330.0;
-/// Where the first row starts (below the title).
-pub const TOP: f32 = 46.0;
+/// Where the first row starts: below title, tabs and search.
+pub const LIST_TOP: f32 = 76.0;
+
+/// X of the value controls: about 17% of the window, at least 172 px so the
+/// longest option names fit on the left (measured from the 1920x1051 Java
+/// MaLiLib screenshot: 330 px / GUI scale 2 = 165, GUI width 960).
+pub fn ctrl_x(width: f32) -> f32 {
+    (width * 0.172).floor().max(172.0)
+}
+
+/// Width of the value controls: about 23% of the window, 120..=260 px.
+pub fn ctrl_w(width: f32) -> f32 {
+    (width * 0.23).floor().clamp(120.0, 260.0)
+}
+
+/// How many rows fit under the header for a window `h` GUI pixels tall.
+pub fn rows_per_page(h: f32) -> usize {
+    (((h - LIST_TOP - 16.0) / ROW_HEIGHT).floor() as i64).max(1) as usize
+}
 
 /// The values an option-list entry may hold (the Java MaLiLib serialized strings).
 pub fn option_values(name: &str) -> &'static [&'static str] {
@@ -207,6 +224,17 @@ mod tests {
         assert_eq!(slider_value("inGameMessageTimeout", 1.0), Some(ConfigValue::Float(15.0)));
         assert_eq!(ratio("keyboardType", &ConfigValue::String("qwerty".into())), None);
         assert_eq!(range("configWriteMethod"), None);
+    }
+
+    #[test]
+    fn layout_follows_the_java_screenshot_proportions() {
+        // GUI width 960 (1920 px at scale 2): controls start around x=165..172, width ~220.
+        assert!(ctrl_x(960.0) >= 165.0 && ctrl_x(960.0) <= 172.0);
+        assert_eq!(ctrl_w(960.0), 220.0);
+        assert!(ctrl_x(640.0) >= 172.0);
+        assert_eq!(ctrl_w(640.0), 147.0);
+        assert_eq!(rows_per_page(400.0), 14);
+        assert_eq!(rows_per_page(100.0), 1);
     }
 }
 
