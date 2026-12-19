@@ -6,18 +6,24 @@
 //! draws a one-line HUD report.
 #![allow(dead_code)]
 
-use mod_api::{ClientHost, ConfigPath, GuiRenderPostEvent, Hooks};
+use mod_api::{ClientHost, ConfigPath, GuiRenderPostEvent, Hooks, InputKeyEvent, KeyAction};
+use std::sync::Mutex;
 
 mod config;
+mod horizon_keys;
 mod hotkeys;
 mod json;
 mod registry;
 
 use config::{ConfigValue, Hotkey};
+use horizon_keys::PressedKeys;
 use hotkeys::Keybind;
 use registry::ConfigRegistry;
 
 const HUD_COLOR: u32 = 0xFFFF_FFFF;
+
+/// The physical keys currently held, fed by `input_key` and read by the HUD.
+static PRESSED: Mutex<PressedKeys> = Mutex::new(PressedKeys::new());
 
 #[derive(Default)]
 struct MaLiLib;
@@ -30,6 +36,23 @@ impl Hooks for MaLiLib {
         }
         let line = status_line(host);
         event.batch.text(&line, [8.0, 8.0], HUD_COLOR, true);
+    }
+
+    /// Track physical keys: vanilla names in, MaLiLib names in PRESSED.
+    fn input_key(&self, _host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        match event.action {
+            KeyAction::Press => {
+                if let Ok(mut pressed) = PRESSED.lock() {
+                    pressed.press(event.key);
+                }
+            }
+            KeyAction::Release => {
+                if let Ok(mut pressed) = PRESSED.lock() {
+                    pressed.release(event.key);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -77,7 +100,15 @@ fn status_line(host: &dyn ClientHost) -> String {
                     );
                     if let Some(ConfigValue::Hotkey(hk)) = reg.get("Generic", "openGuiConfigs") {
                         let kb = Keybind::parse(&hk.keys);
-                        line.push_str(&format!("; openGuiConfigs = {}", kb.keys.join(" + ")));
+                        let held = PRESSED
+                            .lock()
+                            .map(|pressed| kb.is_pressed_with(pressed.names().iter().map(String::as_str)))
+                            .unwrap_or(false);
+                        line.push_str(&format!(
+                            "; openGuiConfigs = {}{}",
+                            kb.keys.join(" + "),
+                            if held { " [HELD]" } else { "" }
+                        ));
                     }
                     line
                 }
