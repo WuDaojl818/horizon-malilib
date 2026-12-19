@@ -2,12 +2,16 @@
 //!
 //! Reads the Java Edition MaLiLib config file (`malilib.json`, the Gson layout
 //! that MaLiLib writes) through Horizon's mod-bound config file service and
-//! draws a one-line HUD report. This vertical slice proves three things: the
-//! native mod builds, a Java config file is readable, and the HUD can be drawn.
+//! draws a one-line HUD report. The config model lives in `config.rs` and the
+//! dependency-free JSON reader in `json.rs`.
 
 use mod_api::{ClientHost, ConfigPath, GuiRenderPostEvent, Hooks};
 
-mod json_count;
+mod config;
+mod json;
+
+use config::ConfigValue;
+use json::Json;
 
 const HUD_COLOR: u32 = 0xFFFF_FFFF;
 
@@ -32,9 +36,23 @@ fn status_line(host: &dyn ClientHost) -> String {
     match host.config_files().read(&path) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
-            match json_count::count_keys_in_object(&text, "Generic") {
-                Some(n) => format!("MaLiLib for Horizon: malilib.json loaded, {n} Generic options"),
-                None => "MaLiLib for Horizon: malilib.json loaded (no Generic object)".to_owned(),
+            match Json::parse(&text) {
+                Ok(doc) => match doc.get("Generic").and_then(Json::as_object) {
+                    Some(members) => {
+                        let mut line = format!(
+                            "MaLiLib for Horizon: malilib.json loaded, {} Generic options",
+                            members.len()
+                        );
+                        if let Some(v) = doc.get("Generic").and_then(|g| g.get("openGuiConfigs")) {
+                            if let ConfigValue::Hotkey(hk) = ConfigValue::from_json(v) {
+                                line.push_str(&format!("; openGuiConfigs = {}", hk.keys));
+                            }
+                        }
+                        line
+                    }
+                    None => "MaLiLib for Horizon: malilib.json loaded (no Generic object)".to_owned(),
+                },
+                Err(e) => format!("MaLiLib: malilib.json parse error: {e}"),
             }
         }
         Err(_) => "MaLiLib for Horizon: config/malilib.json not found".to_owned(),

@@ -42,7 +42,7 @@
     "ignoredKeys": {
       "keys": ""
     },
-    "inGameMessageTimeout": 5,
+    "inGameMessageTimeout": 5.0,
     "openGuiConfigs": {
       "keys": "A,C"
     },
