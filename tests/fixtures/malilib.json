@@ -1,0 +1,62 @@
+{
+  "Generic": {
+    "actionbarHudTicks": 60,
+    "configWriteMethod": "TEMP_AND_RENAME",
+    "enableActionbarMessages": {
+      "enabled": true,
+      "hotkey": {
+        "keys": ""
+      }
+    },
+    "enableChestDataTracker": {
+      "enabled": false,
+      "hotkey": {
+        "keys": ""
+      }
+    },
+    "enableConfigSwitcher": {
+      "enabled": true,
+      "hotkey": {
+        "keys": ""
+      }
+    },
+    "enableDataTagErrorMessages": {
+      "enabled": true,
+      "hotkey": {
+        "keys": ""
+      }
+    },
+    "enableNetworkStatusMessages": {
+      "enabled": false,
+      "hotkey": {
+        "keys": ""
+      }
+    },
+    "enableLargeBarrelPreview": {
+      "enabled": false,
+      "hotkey": {
+        "keys": ""
+      }
+    },
+    "keyboardType": "QWERTY",
+    "ignoredKeys": {
+      "keys": ""
+    },
+    "inGameMessageTimeout": 5,
+    "openGuiConfigs": {
+      "keys": "A,C"
+    },
+    "realmsCommonConfig": true,
+    "translationMode": "FOLLOW_VANILLA",
+    "translationOverrides": {
+      "enabled": true,
+      "hotkey": {
+        "keys": ""
+      }
+    }
+  },
+  "Debug": {},
+  "TestOptions": {},
+  "TestHotkeys": {},
+  "Experimental": {}
+}
