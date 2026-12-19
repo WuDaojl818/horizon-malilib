@@ -9,10 +9,12 @@
 use mod_api::{ClientHost, ConfigPath, GuiRenderPostEvent, Hooks};
 
 mod config;
+mod hotkeys;
 mod json;
 mod registry;
 
 use config::{ConfigValue, Hotkey};
+use hotkeys::Keybind;
 use registry::ConfigRegistry;
 
 const HUD_COLOR: u32 = 0xFFFF_FFFF;
@@ -69,10 +71,15 @@ fn status_line(host: &dyn ClientHost) -> String {
                         Some(ConfigValue::Integer(n)) => *n,
                         _ => 0,
                     };
-                    format!(
+                    let mut line = format!(
                         "MaLiLib for Horizon: {loaded}/{} registered options loaded; actionbarHudTicks = {ticks}",
                         reg.total()
-                    )
+                    );
+                    if let Some(ConfigValue::Hotkey(hk)) = reg.get("Generic", "openGuiConfigs") {
+                        let kb = Keybind::parse(&hk.keys);
+                        line.push_str(&format!("; openGuiConfigs = {}", kb.keys.join(" + ")));
+                    }
+                    line
                 }
                 Err(e) => format!("MaLiLib: malilib.json parse error: {e}"),
             }
