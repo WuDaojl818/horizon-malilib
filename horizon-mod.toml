@@ -1,6 +1,6 @@
 id = "malilib"
 name = "MaLiLib for Horizon"
-version = "0.1.0"
+version = "0.1.1"
 description = "MaLiLib (masa's client library: config, hotkeys, GUI) ported to Horizon as a native mod. Early work in progress."
 authors = ["WuDaojl818"]
 api = "0.2"

@@ -11,6 +11,7 @@ use mod_api::{
     ClientHost, ConfigPath, GuiRenderPostEvent, Hooks, InputKeyEvent, KeyAction, ScreenRenderPostEvent,
 };
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 mod config;
 mod horizon_keys;
@@ -28,6 +29,9 @@ const MOD_ID: &str = "malilib";
 
 /// The physical keys currently held, fed by input_key and read by the HUD.
 static PRESSED: Mutex<PressedKeys> = Mutex::new(PressedKeys::new());
+
+/// Result of the last `mod_screen_open` attempt: 0 none, 1 opened, 2 refused.
+static LAST_OPEN: AtomicU8 = AtomicU8::new(0);
 
 #[derive(Default)]
 struct MaLiLib;
@@ -51,7 +55,8 @@ impl Hooks for MaLiLib {
                     pressed.press(event.key);
                 }
                 if host.mod_screen().is_none() && open_gui_hotkey_held(&*host) {
-                    host.mod_screen_open(MOD_ID);
+                    let opened = host.mod_screen_open(MOD_ID);
+                    LAST_OPEN.store(if opened { 1 } else { 2 }, Ordering::Relaxed);
                 }
             }
             KeyAction::Release => {
@@ -176,6 +181,15 @@ fn status_line(host: &dyn ClientHost) -> String {
                             if held { " [HELD]" } else { "" }
                         ));
                     }
+                    line.push_str(&format!("; screen = {}", host.mod_screen().unwrap_or("-")));
+                    line.push_str(&format!(
+                        "; last_open = {}",
+                        match LAST_OPEN.load(Ordering::Relaxed) {
+                            1 => "ok",
+                            2 => "refused",
+                            _ => "-",
+                        }
+                    ));
                     line
                 }
                 Err(e) => format!("MaLiLib: malilib.json parse error: {e}"),
