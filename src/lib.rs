@@ -21,6 +21,7 @@ mod gui;
 mod horizon_keys;
 mod hotkeys;
 mod json;
+mod lang;
 mod registry;
 
 use config::{ConfigDocument, ConfigValue, Hotkey};
@@ -517,7 +518,7 @@ fn visible_options(reg: &ConfigRegistry, search: &str) -> Vec<(String, ConfigVal
         .map(|c| {
             c.options
                 .iter()
-                .filter(|o| needle.is_empty() || o.name.to_lowercase().contains(&needle))
+                .filter(|o| lang::matches_search(&o.name, &needle))
                 .map(|o| (o.name.clone(), o.value.clone()))
                 .collect()
         })
@@ -605,7 +606,7 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
     draw.fill([0.0, 0.0, w, h], 0xFF00_0000);
 
     // Title, top-left.
-    draw.text("MaLiLib 配置界面 - 0.1.5", [10.0, 10.0], HUD_COLOR, true);
+    draw.text(lang::text::TITLE, [10.0, 10.0], HUD_COLOR, true);
 
     // Mod switcher, top-right.
     let dd = [w - 130.0, 8.0, 120.0, 18.0];
@@ -613,7 +614,7 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
 
     // Tabs below the title.
     let mut tx = 10.0;
-    for (i, tab) in ["全部", "通用"].iter().enumerate() {
+    for (i, tab) in [lang::text::TAB_ALL, lang::text::TAB_GENERIC].iter().enumerate() {
         let tw = draw.text_width(tab);
         let r = [tx, 30.0, tw + 12.0, 18.0];
         let _ = i;
@@ -625,7 +626,7 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
     draw.fill([10.0, 54.0, 220.0, 14.0], 0xFF15_1515);
     draw.fill([10.0, 54.0, 220.0, 1.0], 0xFF3A_3A3A);
     if state.search.is_empty() {
-        draw.text("Search...", [14.0, 58.0], 0xFF80_8080, false);
+        draw.text(lang::text::SEARCH_HINT, [14.0, 58.0], 0xFF80_8080, false);
     } else {
         draw.text(&format!("{}_", state.search), [14.0, 58.0], 0xFFFF_FFFF, false);
     }
@@ -649,20 +650,20 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
             break;
         };
         let ry = gui::LIST_TOP + i as f32 * gui::ROW_HEIGHT;
-        draw.text(name, [10.0, ry + 6.0], 0xFFFF_FFFF, false);
+        draw.text(lang::option_name(name), [10.0, ry + 6.0], 0xFFFF_FFFF, false);
         let ctrl = [cx, ry + 1.0, cw, 18.0];
         let hovered = hit(mouse, ctrl);
         match value {
             ConfigValue::Boolean(b) => {
-                let (label, color) = if *b { ("是", GREEN) } else { ("否", RED) };
+                let (label, color) = if *b { (lang::text::YES, GREEN) } else { (lang::text::NO, RED) };
                 draw_button_colored(draw, ctrl, label, color, hovered);
             }
             ConfigValue::BooleanHotkeyed { enabled, hotkey } => {
                 let b = [cx, ry + 1.0, bw, 18.0];
-                let (label, color) = if *enabled { ("是", GREEN) } else { ("否", RED) };
+                let (label, color) = if *enabled { (lang::text::YES, GREEN) } else { (lang::text::NO, RED) };
                 draw_button_colored(draw, b, label, color, hit(mouse, b));
                 let hk = [cx + bw + 2.0, ry + 1.0, cw - bw - 2.0, 18.0];
-                let hk_label = if hotkey.keys.is_empty() { "无".to_owned() } else { hotkey.keys.clone() };
+                let hk_label = if hotkey.keys.is_empty() { lang::text::NONE.to_owned() } else { hotkey.keys.clone() };
                 draw_button(draw, hk, &hk_label, hit(mouse, hk));
             }
             ConfigValue::Integer(_) | ConfigValue::Float(_) if gui::range(name).is_some() => {
@@ -688,11 +689,11 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
             }
         }
         let reset = [reset_x, ry + 1.0, 34.0, 18.0];
-        draw_button(draw, reset, "重置", hit(mouse, reset));
+        draw_button(draw, reset, lang::text::RESET, hit(mouse, reset));
     }
 
     if total == 0 {
-        draw.text("No matches", [10.0, gui::LIST_TOP + 4.0], 0xFF80_8080, false);
+        draw.text(lang::text::NO_MATCHES, [10.0, gui::LIST_TOP + 4.0], 0xFF80_8080, false);
     }
 
     // Scrollbar at the right edge.
@@ -708,7 +709,7 @@ fn draw_screen(state: &mut ScreenState, draw: &mut dyn DrawContext, mouse: [f32;
     }
 
     if let Some(name) = &state.editing_hotkey {
-        let hint = format!("Press a key to bind {name} (Esc cancels)");
+        let hint = format!("按下按键以绑定 {}（Esc 取消）", lang::option_name(name));
         let tw = draw.text_width(&hint);
         draw.text(&hint, [((w - tw) / 2.0).floor(), h - 20.0], 0xFFFF_FF55, true);
     }
