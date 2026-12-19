@@ -224,10 +224,10 @@ mod tests {
         let g = generic();
         assert_eq!(g.as_object().unwrap().len(), 15);
         assert_eq!(ConfigValue::from_json(g.get("actionbarHudTicks").unwrap()), ConfigValue::Integer(60));
-        assert_eq!(ConfigValue::from_json(g.get("configWriteMethod").unwrap()), ConfigValue::String("TEMP_AND_RENAME".to_owned()));
+        assert_eq!(ConfigValue::from_json(g.get("configWriteMethod").unwrap()), ConfigValue::String("temp_and_rename".to_owned()));
         assert_eq!(ConfigValue::from_json(g.get("realmsCommonConfig").unwrap()), ConfigValue::Boolean(true));
         assert_eq!(ConfigValue::from_json(g.get("inGameMessageTimeout").unwrap()), ConfigValue::Float(5.0));
-        assert_eq!(ConfigValue::from_json(g.get("keyboardType").unwrap()), ConfigValue::String("QWERTY".to_owned()));
+        assert_eq!(ConfigValue::from_json(g.get("keyboardType").unwrap()), ConfigValue::String("qwerty".to_owned()));
     }
 
     #[test]
@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(cfg.group("Generic").unwrap().len(), 15);
         assert_eq!(cfg.total_options(), 15);
         assert_eq!(cfg.option("Generic", "actionbarHudTicks"), Some(&ConfigValue::Integer(60)));
-        assert_eq!(cfg.option("Generic", "configWriteMethod"), Some(&ConfigValue::String("TEMP_AND_RENAME".to_owned())));
+        assert_eq!(cfg.option("Generic", "configWriteMethod"), Some(&ConfigValue::String("temp_and_rename".to_owned())));
     }
 
     #[test]

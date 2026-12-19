@@ -1,7 +1,7 @@
 {
   "Generic": {
     "actionbarHudTicks": 60,
-    "configWriteMethod": "TEMP_AND_RENAME",
+    "configWriteMethod": "temp_and_rename",
     "enableActionbarMessages": {
       "enabled": true,
       "hotkey": {
@@ -38,7 +38,7 @@
         "keys": ""
       }
     },
-    "keyboardType": "QWERTY",
+    "keyboardType": "qwerty",
     "ignoredKeys": {
       "keys": ""
     },
@@ -47,7 +47,7 @@
       "keys": "A,C"
     },
     "realmsCommonConfig": true,
-    "translationMode": "FOLLOW_VANILLA",
+    "translationMode": "vanilla",
     "translationOverrides": {
       "enabled": true,
       "hotkey": {

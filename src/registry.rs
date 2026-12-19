@@ -113,6 +113,25 @@ impl ConfigRegistry {
             .is_some_and(|c| c.set(name, value))
     }
 
+    pub fn option_mut(&mut self, category: &str, name: &str) -> Option<&mut ConfigOptionDef> {
+        self.categories
+            .iter_mut()
+            .find(|c| c.name == category)?
+            .options
+            .iter_mut()
+            .find(|o| o.name == name)
+    }
+
+    /// Put one option back to its registered default.
+    pub fn reset_option(&mut self, category: &str, name: &str) -> bool {
+        if let Some(o) = self.option_mut(category, name) {
+            o.value = o.default.clone();
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn total(&self) -> usize {
         self.categories.iter().map(|c| c.options.len()).sum()
     }
@@ -171,7 +190,7 @@ mod tests {
             .option("configWriteMethod", ConfigValue::String("WRITE_TO_TEMP".to_owned()))
             .option("enableActionbarMessages", ConfigValue::BooleanHotkeyed { enabled: false, hotkey: none() })
             .option("inGameMessageTimeout", ConfigValue::Float(1.0))
-            .option("keyboardType", ConfigValue::String("QWERTY".to_owned()))
+            .option("keyboardType", ConfigValue::String("qwerty".to_owned()))
             .option("openGuiConfigs", ConfigValue::Hotkey(none()))
             .option("realmsCommonConfig", ConfigValue::Boolean(false));
         reg
@@ -185,7 +204,7 @@ mod tests {
         assert_eq!(reg.get("Generic", "actionbarHudTicks"), Some(&ConfigValue::Integer(60)));
         assert_eq!(
             reg.get("Generic", "configWriteMethod"),
-            Some(&ConfigValue::String("TEMP_AND_RENAME".to_owned()))
+            Some(&ConfigValue::String("temp_and_rename".to_owned()))
         );
         assert_eq!(reg.get("Generic", "inGameMessageTimeout"), Some(&ConfigValue::Float(5.0)));
         assert_eq!(reg.get("Generic", "realmsCommonConfig"), Some(&ConfigValue::Boolean(true)));
@@ -210,7 +229,7 @@ mod tests {
         let applied = reg.load_str(r#"{"Generic":{"actionbarHudTicks":90}}"#).unwrap();
         assert_eq!(applied, 1);
         assert_eq!(reg.get("Generic", "actionbarHudTicks"), Some(&ConfigValue::Integer(90)));
-        assert_eq!(reg.get("Generic", "keyboardType"), Some(&ConfigValue::String("QWERTY".to_owned())));
+        assert_eq!(reg.get("Generic", "keyboardType"), Some(&ConfigValue::String("qwerty".to_owned())));
     }
 
     #[test]
