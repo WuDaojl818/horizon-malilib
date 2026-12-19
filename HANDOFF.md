@@ -62,8 +62,9 @@ cargo horizon-mod build   # 产出 target/horizon-mod/malilib.hmod
 - 手动跑 CI：`gh workflow run ci.yml --repo WuDaojl818/horizon-malilib --ref main`，取 run 编号后 `gh run watch <id> --repo WuDaojl818/horizon-malilib --exit-status`，**等到结束再汇报**（用户在意是否真盯了）。
 - `git push` 走 github.com:443 经常 `Failed to connect` / `Connection was reset`（用户机器的梯子 TUN 时开时不开）；api.github.com 一直通。
 - 当前推送办法：`D:\dsh-project\tmp\gh-api-push.ps1`（gh token + REST API：blobs → tree → commit → PATCH ref）。它读 `D:\dsh-project\tmp\gh-last-synced.txt`（上次已同步的本地 commit）算 diff，成功后写入当前本地 HEAD。最新的同步记录以该文件为准。
-- API 生成的 commit 与本地 commit 元数据（时间/时区）不同 → **远端 SHA ≠ 本地 SHA，内容一致**。git 通时 `git fetch origin && git reset --hard origin/main` 对齐。
-- 每次推完核对 `gh api repos/WuDaojl818/horizon-malilib/branches/main --jq .commit.sha` 与 `gh run list` 的 headSha：曾因 `git push | Select -Last 1` 静默失败，CI 跑的仍是旧提交。
+- **CRLF 坑（0.1.7 实际踩到并修复）**：旧助手用 `ReadAllBytes` 上传工作区原始字节；本仓库 `core.autocrlf` 下 git blob 是 LF，而 `apply_patch` 后的 `src/config.rs`、`src/registry.rs` 工作区是 CRLF，结果 API commit 的 tree 与本地 HEAD tree 不一致（文字等价但 blob SHA 不同）。助手现已改为规范化 LF、上传前用 `git hash-object --no-filters` 对照 `git rev-parse <head>:<path>`、上传后校验 GitHub blob SHA；原脚本备份在 `tmp\gh-api-push.ps1.pre-canonical.bak`。若再次出现不一致，可参考 `tmp\gh-api-push-canonical.ps1` 的纠正方式。
+- API 生成的 commit 与本地 commit 元数据（时间/时区）不同 → **远端 SHA ≠ 本地 SHA**。**必须同时核对 branch SHA 与 tree SHA**：`gh api repos/WuDaojl818/horizon-malilib/branches/main --jq .commit.sha` 得远端 commit，再用 `gh api repos/WuDaojl818/horizon-malilib/git/commits/<remote> --jq .tree.sha` 对照本地 `git rev-parse HEAD^{tree}`；两者相等才说明远端内容等于最新本地提交。`gh-last-synced.txt` 应等于本地 HEAD。git 通时 `git fetch origin && git reset --hard origin/main` 对齐（注意本地 tree 与远端一致）。
+- 每次推完还看 `gh run list` 的 headSha（仅只读检查，不要为验证随意触发 Actions）：曾因 `git push | Select -Last 1` 静默失败，CI 跑的仍是旧提交。
 - device-flow 登录可用 `gh auth login --web`（之前是 REST device code + 后台轮询写 token）。
 
 ## 6. 测试环境（用户机器）

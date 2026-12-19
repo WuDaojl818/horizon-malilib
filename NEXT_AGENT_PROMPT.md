@@ -17,7 +17,7 @@
 - 许可证 **LGPL-3.0**。每个模组单独一个 GitHub 仓库（`WuDaojl818/horizon-malilib`、`horizon-litematica`、`horizon-syncmatica` 已建）。
 - 用户要求：Java 版 `malilib.json` 直接复制就能用（读写同格式、保留未知成员）。
 - **不要给 CI 加 push/PR 触发**——用户担心 Actions 用量被封号；`.github/workflows/ci.yml` 只能 `workflow_dispatch`。不要随手触发 Actions。
-- gh 已登录账号 **WuDaojl818**。`git push` 连 github.com 常失败（用户梯子 TUN 不稳）；用 `D:\dsh-project\tmp\gh-api-push.ps1` 走 API 推送（先读它，确认 `D:\dsh-project\tmp\gh-last-synced.txt` 是上次同步的本地 commit）。推完必须核对 `gh api repos/WuDaojl818/horizon-malilib/branches/main --jq .commit.sha` = 最新提交内容，别让 CI 跑旧提交。
+- gh 已登录账号 **WuDaojl818**。`git push` 连 github.com 常失败（用户梯子 TUN 不稳）；用已修复 CRLF 上传问题的 `D:\dsh-project\tmp\gh-api-push.ps1` 走 API 推送（先读它，确认 `D:\dsh-project\tmp\gh-last-synced.txt` 是上次同步的本地 commit）。推完不仅核对 `gh api repos/WuDaojl818/horizon-malilib/branches/main --jq .commit.sha`，还要核对远端 commit 的 `.tree.sha` 等于本地 `git rev-parse HEAD^{tree}`——只比 branch SHA 或文字内容不够，旧助手曾把 CRLF 工作区原始字节上传导致 tree 不一致；详情见 HANDOFF 第 5 节。
 - 若手动触发 CI：`gh workflow run ci.yml --repo WuDaojl818/horizon-malilib --ref main`，然后 `gh run watch <run-id> --repo WuDaojl818/horizon-malilib --exit-status` **等到 conclusion 出来再汇报**，不要只说“已排队”。
 - 本地构建：先套 MSVC `vcvars64.bat`（见 HANDOFF 第 4 节）；`cargo test`、`cargo horizon-mod check`、`cargo horizon-mod build`；build 先打印 `Built`，末尾那条 `missing SDK assets … windows-msvc.tar.xz` 是已知环境缺 windows-msvc 资产；0.1.7 实测 `build` 退出码是 1（不是 0），但 `.hmod` 已写出，需检查产物时间、内嵌版本、zip 清单与哈希，详见 HANDOFF 第 4 节。
 - 用户在自己机器上用启动器跑游戏（实例 `C:\Users\liu\AppData\Roaming\horizon\instances\horizon-2`，mod 放 `horizon-native-mods\malilib.hmod`，`horizon-mods.txt` 有 `mod.malilib:true`）。我们**不能直接运行游戏**：构建好新 `.hmod` 后覆盖到 `dist\malilib.hmod` **和实例目录**，再让用户在启动器里重新构建、进世界后按 A+C 测试（标题界面打不开 mod 屏幕；F3 要关）。
