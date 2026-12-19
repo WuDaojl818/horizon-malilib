@@ -1,17 +1,19 @@
 //! MaLiLib for Horizon — proof of concept.
 //!
 //! Reads the Java Edition MaLiLib config file (`malilib.json`, the Gson layout
-//! that MaLiLib writes) through Horizon's mod-bound config file service and
-//! draws a one-line HUD report. The config model lives in `config.rs` and the
-//! dependency-free JSON reader in `json.rs`.
+//! that MaLiLib writes) through Horizon's mod-bound config file service,
+//! loads the registered Generic options from it with MaLiLib's defaults, and
+//! draws a one-line HUD report.
+#![allow(dead_code)]
 
 use mod_api::{ClientHost, ConfigPath, GuiRenderPostEvent, Hooks};
 
 mod config;
 mod json;
+mod registry;
 
-use config::{ConfigDocument, ConfigValue};
-use json::Json;
+use config::{ConfigValue, Hotkey};
+use registry::ConfigRegistry;
 
 const HUD_COLOR: u32 = 0xFFFF_FFFF;
 
@@ -29,6 +31,30 @@ impl Hooks for MaLiLib {
     }
 }
 
+/// The MaLiLib `Generic` options (upstream `MaLiLibConfigs.Generic.OPTIONS`) as
+/// registered with their Java defaults.
+fn malilib_defaults() -> ConfigRegistry {
+    let mut reg = ConfigRegistry::new();
+    let empty = || Hotkey { keys: String::new(), settings: None };
+    reg.category("Generic")
+        .option("actionbarHudTicks", ConfigValue::Integer(60))
+        .option("configWriteMethod", ConfigValue::String("TEMP_AND_RENAME".to_owned()))
+        .option("enableActionbarMessages", ConfigValue::BooleanHotkeyed { enabled: true, hotkey: empty() })
+        .option("enableChestDataTracker", ConfigValue::BooleanHotkeyed { enabled: false, hotkey: empty() })
+        .option("enableConfigSwitcher", ConfigValue::BooleanHotkeyed { enabled: true, hotkey: empty() })
+        .option("enableDataTagErrorMessages", ConfigValue::BooleanHotkeyed { enabled: true, hotkey: empty() })
+        .option("enableNetworkStatusMessages", ConfigValue::BooleanHotkeyed { enabled: false, hotkey: empty() })
+        .option("enableLargeBarrelPreview", ConfigValue::BooleanHotkeyed { enabled: false, hotkey: empty() })
+        .option("keyboardType", ConfigValue::String("QWERTY".to_owned()))
+        .option("ignoredKeys", ConfigValue::Hotkey(empty()))
+        .option("inGameMessageTimeout", ConfigValue::Float(5.0))
+        .option("openGuiConfigs", ConfigValue::Hotkey(Hotkey { keys: "A,C".to_owned(), settings: None }))
+        .option("realmsCommonConfig", ConfigValue::Boolean(true))
+        .option("translationMode", ConfigValue::String("FOLLOW_VANILLA".to_owned()))
+        .option("translationOverrides", ConfigValue::BooleanHotkeyed { enabled: true, hotkey: empty() });
+    reg
+}
+
 fn status_line(host: &dyn ClientHost) -> String {
     let Ok(path) = ConfigPath::new("malilib.json") else {
         return "MaLiLib: invalid config path".to_owned();
@@ -36,22 +62,18 @@ fn status_line(host: &dyn ClientHost) -> String {
     match host.config_files().read(&path) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
-            match Json::parse(&text) {
-                Ok(doc) => match ConfigDocument::from_json(&doc) {
-                    Some(cfg) => {
-                        let generic = cfg.group("Generic").map(|g| g.len()).unwrap_or(0);
-                        let mut line = format!(
-                            "MaLiLib for Horizon: {} groups, {} options (Generic {generic})",
-                            cfg.groups.len(),
-                            cfg.total_options()
-                        );
-                        if let Some(ConfigValue::Hotkey(hk)) = cfg.option("Generic", "openGuiConfigs") {
-                            line.push_str(&format!("; openGuiConfigs = {}", hk.keys));
-                        }
-                        line
-                    }
-                    None => "MaLiLib for Horizon: malilib.json is not a JSON object".to_owned(),
-                },
+            let mut reg = malilib_defaults();
+            match reg.load_str(&text) {
+                Ok(loaded) => {
+                    let ticks = match reg.get("Generic", "actionbarHudTicks") {
+                        Some(ConfigValue::Integer(n)) => *n,
+                        _ => 0,
+                    };
+                    format!(
+                        "MaLiLib for Horizon: {loaded}/{} registered options loaded; actionbarHudTicks = {ticks}",
+                        reg.total()
+                    )
+                }
                 Err(e) => format!("MaLiLib: malilib.json parse error: {e}"),
             }
         }

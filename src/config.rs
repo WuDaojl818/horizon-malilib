@@ -119,6 +119,15 @@ impl ConfigGroup {
         }
     }
 
+    /// Insert or replace a member.
+    pub fn upsert(&mut self, key: &str, value: ConfigValue) {
+        if let Some((_, slot)) = self.options.iter_mut().find(|(k, _)| k == key) {
+            *slot = value;
+        } else {
+            self.options.push((key.to_owned(), value));
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.options.len()
     }
@@ -168,6 +177,16 @@ impl ConfigDocument {
 
     pub fn group(&self, name: &str) -> Option<&ConfigGroup> {
         self.groups.iter().find(|g| g.name == name)
+    }
+
+    /// The group called `name`, created empty when the document has none.
+    pub fn ensure_group(&mut self, name: &str) -> &mut ConfigGroup {
+        if let Some(i) = self.groups.iter().position(|g| g.name == name) {
+            &mut self.groups[i]
+        } else {
+            self.groups.push(ConfigGroup { name: name.to_owned(), options: Vec::new() });
+            self.groups.last_mut().expect("just pushed")
+        }
     }
 
     pub fn option(&self, group: &str, key: &str) -> Option<&ConfigValue> {
